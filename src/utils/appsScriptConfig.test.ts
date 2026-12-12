@@ -77,19 +77,26 @@ test('parseAppsScriptJsonResponse handles valid JSON, HTML auth pages, and error
   assert.equal(appErr.ok, false);
 });
 
-test('APPS_SCRIPT_CODE_GS aligns custom Google Spreadsheet menu, validations, moods, and 5 tabs with app', () => {
-  assert.ok(APPS_SCRIPT_SETUP_STEPS.length >= 6);
-  assert.equal(APPS_SCRIPT_SHEET_SCHEMA.length, 5);
-  assert.ok(APPS_SCRIPT_CUSTOM_MENU_ITEMS.length >= 6);
+test('APPS_SCRIPT_CODE_GS aligns custom Google Spreadsheet menu, two-way admin login, validations, moods, and 6 tabs with app', () => {
+  assert.ok(APPS_SCRIPT_SETUP_STEPS.length >= 7);
+  assert.equal(APPS_SCRIPT_SHEET_SCHEMA.length, 6);
+  assert.ok(APPS_SCRIPT_CUSTOM_MENU_ITEMS.length >= 8);
   assert.ok(APPS_SCRIPT_CODE_GS.includes('function onOpen()'));
   assert.ok(APPS_SCRIPT_CODE_GS.includes("ui.createMenu('DIPSI Tamantri')"));
+  assert.ok(APPS_SCRIPT_CODE_GS.includes('function openAddEditAdminDialog()'));
   assert.ok(APPS_SCRIPT_CODE_GS.includes('function doGet(e)'));
   assert.ok(APPS_SCRIPT_CODE_GS.includes('function doPost(e)'));
   assert.ok(APPS_SCRIPT_CODE_GS.includes('LockService.getScriptLock()'));
   assert.ok(APPS_SCRIPT_CODE_GS.includes('ContentService.MimeType.JSON'));
   assert.ok(APPS_SCRIPT_CODE_GS.includes('newDataValidation()'));
+  assert.ok(APPS_SCRIPT_CODE_GS.includes("'Password_Login'"));
+  assert.ok(APPS_SCRIPT_CODE_GS.includes("'Status_Akses'"));
+  assert.ok(APPS_SCRIPT_CODE_GS.includes("action === 'verifyAdminLogin'"));
+  assert.ok(APPS_SCRIPT_CODE_GS.includes("action === 'updateAdmin'"));
+  assert.ok(APPS_SCRIPT_CODE_GS.includes('function hashAdminPassword('));
   assert.ok(APPS_SCRIPT_CODE_GS.includes("'tamantri'"));
   assert.ok(APPS_SCRIPT_CODE_GS.includes("'Sakit/Tidak Nyaman'"));
+  assert.ok(APPS_SCRIPT_CODE_GS.includes('Edukasi_Perundungan'));
   for (const tab of APPS_SCRIPT_SHEET_SCHEMA) {
     assert.ok(tab.appMenu.length > 0, `Missing appMenu for ${tab.name}`);
     assert.ok(APPS_SCRIPT_CODE_GS.includes(tab.name), `Missing tab ${tab.name} in Code.gs`);

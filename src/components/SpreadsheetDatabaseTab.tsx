@@ -287,7 +287,7 @@ export function SpreadsheetDatabaseTab({
                   onClick={() => void onInitDatabaseTabs()}
                   className="px-3 py-1.5 rounded-lg bg-white border border-emerald-200 hover:bg-emerald-50 text-xs font-semibold text-emerald-900 whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
-                  Inisialisasi 5 Tab Otomatis (POST)
+                  Inisialisasi 6 Tab &amp; Menu Otomatis (POST)
                 </button>
                 <button
                   type="button"
@@ -335,10 +335,11 @@ export function SpreadsheetDatabaseTab({
           </div>
         ) : (
           <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs sm:text-sm text-amber-950 leading-relaxed">
-            <strong>Belum ada URL Google Apps Script Web App yang terhubung.</strong> Ikuti 6
+            <strong>Belum ada URL Google Apps Script Web App yang terhubung.</strong> Ikuti 7
             langkah panduan di bawah untuk memasang kode <code className="font-mono">Code.gs</code>{' '}
-            ke Google Spreadsheet Anda, lalu tempelkan URL Web App (<code className="font-mono">/exec</code>)
-            pada formulir konfigurasi berikut.
+            agar seluruh menu aplikasi (termasuk login admin 2 arah di tab{' '}
+            <code className="font-mono">Daftar_Admin</code>) masuk ke Google Spreadsheet Anda, lalu
+            tempelkan URL Web App (<code className="font-mono">/exec</code>) di formulir berikut.
           </div>
         )}
 
@@ -495,16 +496,27 @@ export function SpreadsheetDatabaseTab({
           ))}
         </ol>
 
-        <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 leading-relaxed">
-          <strong>Catatan Teknis CORS &amp; Metode API:</strong> Aplikasi mengirim permintaan baca
-          dengan <code className="font-mono font-semibold">GET ?action=getAll</code> dan permintaan
-          simpan dengan{' '}
-          <code className="font-mono font-semibold">
-            POST + Header Content-Type: text/plain;charset=utf-8
-          </code>
-          . Header <code className="font-mono">text/plain</code> termasuk permintaan sederhana CORS
-          sehingga browser langsung mengirim data ke Google Apps Script tanpa terblokir preflight{' '}
-          <code className="font-mono">OPTIONS</code>.
+        <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 leading-relaxed space-y-1.5">
+          <p>
+            <strong>Agar Semua Menu Langsung Muncul di Google Spreadsheet:</strong> Setelah menempel
+            kode <code className="font-mono font-semibold">Code.gs</code> dan menyimpannya (Ctrl+S),
+            pilih fungsi <code className="font-mono font-semibold">setupDatabaseFromMenu</code> di
+            bilah atas editor Apps Script lalu klik <strong>Jalankan (Run)</strong> dan setujui izin
+            akses. Muat ulang Google Spreadsheet (F5) — bilah menu{' '}
+            <strong>DIPSI Tamantri</strong> dan seluruh 6 tab langsung tersedia.
+          </p>
+          <p>
+            <strong>Sinkronisasi Login Admin 2 Arah &amp; CORS:</strong> Aplikasi memakai{' '}
+            <code className="font-mono font-semibold">GET ?action=getAll</code> untuk membaca data
+            (tanpa membocorkan password) dan{' '}
+            <code className="font-mono font-semibold">
+              POST (Content-Type: text/plain;charset=utf-8)
+            </code>{' '}
+            untuk menyimpan data maupun memverifikasi login admin (<code className="font-mono">verifyAdminLogin</code>)
+            bebas CORS. Password yang diketik di kolom <code className="font-mono">Password_Login</code>{' '}
+            otomatis diamankan (SHA-256) saat diverifikasi atau lewat menu{' '}
+            <strong>Admin — Amankan (Hash) Password di Sheet</strong>.
+          </p>
         </div>
       </div>
 
@@ -518,9 +530,9 @@ export function SpreadsheetDatabaseTab({
                 Kode Google Apps Script (<span className="font-mono">Code.gs</span>)
               </h4>
               <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                {codeLineCount} baris · Mendukung <code className="font-mono">doGet()</code>,{' '}
-                <code className="font-mono">doPost()</code>, <code className="font-mono">LockService</code>,
-                dan pembuatan 5 tab otomatis.
+                {codeLineCount} baris · Mendukung <code className="font-mono">onOpen()</code>,{' '}
+                <code className="font-mono">doGet()</code>, <code className="font-mono">doPost()</code>,{' '}
+                <code className="font-mono">verifyAdminLogin</code> 2 arah, &amp; pembuatan 6 tab otomatis.
               </p>
             </div>
           </div>
@@ -591,19 +603,21 @@ export function SpreadsheetDatabaseTab({
         </div>
       </div>
 
-      {/* 5. Custom Google Spreadsheet Menu & 5-Tab Database Alignment */}
+      {/* 5. Custom Google Spreadsheet Menu & 6-Tab Database Alignment */}
       <div className="bg-white/95 border border-emerald-900/10 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
         <div className="flex items-start gap-2.5">
           <Table2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <h4 className="text-base font-bold text-emerald-950">
-              Menu Kustom Google Spreadsheet &amp; Pemetaan 5 Tab Aplikasi
+              Menu Kustom Google Spreadsheet &amp; Pemetaan 6 Tab Aplikasi
             </h4>
             <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-              Saat <code className="font-mono">Code.gs</code> dipasang, Google Spreadsheet otomatis
-              menampilkan bilah menu <strong className="text-emerald-900">DIPSI Tamantri</strong>{' '}
-              yang selaras dengan menu aplikasi beserta dropdown validasi status tindak lanjut dan
-              peran admin.
+              Saat <code className="font-mono">Code.gs</code> dipasang dan{' '}
+              <code className="font-mono">setupDatabaseFromMenu</code> dijalankan, Google
+              Spreadsheet otomatis menampilkan bilah menu{' '}
+              <strong className="text-emerald-900">DIPSI Tamantri</strong> yang mencakup seluruh
+              menu aplikasi beserta kolom login admin 2 arah (<code className="font-mono">Password_Login</code>{' '}
+              &amp; <code className="font-mono">Status_Akses</code>).
             </p>
           </div>
         </div>

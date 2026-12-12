@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  AdminAccessStatus,
   AdminRole,
   AdminUser,
   AppSettings,
@@ -35,7 +36,9 @@ db.exec(`
     password_hash TEXT NOT NULL,
     full_name TEXT NOT NULL,
     role TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Aktif',
     is_primary INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
   );
 
@@ -80,6 +83,16 @@ db.exec(`
     FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE
   );
 `);
+
+// Safe idempotent migration for existing SQLite databases missing status/updated_at on admins
+const adminCols = db.prepare(`PRAGMA table_info(admins)`).all() as { name: string }[];
+const adminColNames = new Set(adminCols.map((c) => c.name));
+if (!adminColNames.has('status')) {
+  db.exec(`ALTER TABLE admins ADD COLUMN status TEXT NOT NULL DEFAULT 'Aktif'`);
+}
+if (!adminColNames.has('updated_at')) {
+  db.exec(`ALTER TABLE admins ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`);
+}
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -653,8 +666,13 @@ export function authenticateAdmin(
     .get(username.trim()) as Record<string, unknown> | undefined;
 
   if (!row) return null;
+  if (String(row.status || 'Aktif') === 'Nonaktif') return null;
   if (!verifyPassword(password, String(row.password_hash))) return null;
 
+  return issueAdminSession(row);
+}
+
+function issueAdminSession(row: Record<string, unknown>): { token: string; user: AdminUser } {
   const token = crypto.randomBytes(32).toString('hex');
   const now = new Date();
   const expires = new Date(now.getTime() + 1000 * 60 * 60 * 24 * 7);
@@ -670,16 +688,78 @@ export function authenticateAdmin(
       username: String(row.username),
       fullName: String(row.full_name),
       role: String(row.role) as AdminRole,
+      status: String(row.status || 'Aktif') === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+      updatedAt: String(row.updated_at || row.created_at),
       createdAt: String(row.created_at),
     },
   };
+}
+
+export function upsertVerifiedAdminFromSheet(
+  sheetUser: {
+    username: string;
+    fullName: string;
+    role: AdminRole;
+    status?: AdminAccessStatus;
+    createdAt?: string;
+  },
+  verifiedPlainPassword: string
+): { token: string; user: AdminUser } {
+  const cleanUser = sheetUser.username.trim().toLowerCase();
+  const now = new Date().toISOString();
+  const existing = db
+    .prepare('SELECT * FROM admins WHERE LOWER(username) = ?')
+    .get(cleanUser) as Record<string, unknown> | undefined;
+
+  const safeStatus: AdminAccessStatus =
+    cleanUser === 'tamantri' ? 'Aktif' : sheetUser.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif';
+
+  if (existing) {
+    db.prepare(
+      `UPDATE admins
+       SET password_hash = ?, full_name = ?, role = ?, status = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(
+      hashPassword(verifiedPlainPassword),
+      sheetUser.fullName.trim() || String(existing.full_name),
+      sheetUser.role,
+      safeStatus,
+      now,
+      Number(existing.id)
+    );
+    const updatedRow = db
+      .prepare('SELECT * FROM admins WHERE id = ?')
+      .get(Number(existing.id)) as Record<string, unknown>;
+    return issueAdminSession(updatedRow);
+  }
+
+  const res = db
+    .prepare(
+      `INSERT INTO admins (username, password_hash, full_name, role, status, is_primary, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      cleanUser,
+      hashPassword(verifiedPlainPassword),
+      sheetUser.fullName.trim() || cleanUser,
+      sheetUser.role,
+      safeStatus,
+      cleanUser === 'tamantri' ? 1 : 0,
+      now,
+      sheetUser.createdAt || now
+    );
+
+  const insertedRow = db
+    .prepare('SELECT * FROM admins WHERE id = ?')
+    .get(Number(res.lastInsertRowid)) as Record<string, unknown>;
+  return issueAdminSession(insertedRow);
 }
 
 export function getAdminByToken(token: string): AdminUser | null {
   if (!token) return null;
   const row = db
     .prepare(
-      `SELECT a.id, a.username, a.full_name, a.role, a.created_at, s.expires_at
+      `SELECT a.id, a.username, a.full_name, a.role, a.status, a.updated_at, a.created_at, s.expires_at
        FROM admin_sessions s
        JOIN admins a ON a.id = s.admin_id
        WHERE s.token = ?`
@@ -687,6 +767,10 @@ export function getAdminByToken(token: string): AdminUser | null {
     .get(token) as Record<string, unknown> | undefined;
 
   if (!row) return null;
+  if (String(row.status || 'Aktif') === 'Nonaktif') {
+    db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
+    return null;
+  }
   if (new Date(String(row.expires_at)).getTime() < Date.now()) {
     db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
     return null;
@@ -697,6 +781,8 @@ export function getAdminByToken(token: string): AdminUser | null {
     username: String(row.username),
     fullName: String(row.full_name),
     role: String(row.role) as AdminRole,
+    status: String(row.status || 'Aktif') === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+    updatedAt: String(row.updated_at || row.created_at),
     createdAt: String(row.created_at),
   };
 }
@@ -707,7 +793,9 @@ export function revokeAdminToken(token: string) {
 
 export function listAdmins(): AdminUser[] {
   const rows = db
-    .prepare('SELECT id, username, full_name, role, created_at FROM admins ORDER BY id ASC')
+    .prepare(
+      'SELECT id, username, full_name, role, status, updated_at, created_at FROM admins ORDER BY id ASC'
+    )
     .all() as Record<string, unknown>[];
 
   return rows.map((r) => ({
@@ -715,6 +803,8 @@ export function listAdmins(): AdminUser[] {
     username: String(r.username),
     fullName: String(r.full_name),
     role: String(r.role) as AdminRole,
+    status: String(r.status || 'Aktif') === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+    updatedAt: String(r.updated_at || r.created_at),
     createdAt: String(r.created_at),
   }));
 }
@@ -723,7 +813,8 @@ export function createAdminUser(
   username: string,
   password: string,
   fullName: string,
-  role: AdminRole
+  role: AdminRole,
+  status: AdminAccessStatus = 'Aktif'
 ): { ok: true; user: AdminUser } | { ok: false; error: string } {
   const cleanUser = username.trim().toLowerCase();
   if (cleanUser.length < 3) {
@@ -744,12 +835,13 @@ export function createAdminUser(
   }
 
   const now = new Date().toISOString();
+  const safeStatus: AdminAccessStatus = status === 'Nonaktif' ? 'Nonaktif' : 'Aktif';
   const res = db
     .prepare(
-      `INSERT INTO admins (username, password_hash, full_name, role, is_primary, created_at)
-       VALUES (?, ?, ?, ?, 0, ?)`
+      `INSERT INTO admins (username, password_hash, full_name, role, status, is_primary, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?)`
     )
-    .run(cleanUser, hashPassword(password), fullName.trim(), role, now);
+    .run(cleanUser, hashPassword(password), fullName.trim(), role, safeStatus, now, now);
 
   const id = Number(res.lastInsertRowid);
   return {
@@ -759,7 +851,79 @@ export function createAdminUser(
       username: cleanUser,
       fullName: fullName.trim(),
       role,
+      status: safeStatus,
+      updatedAt: now,
       createdAt: now,
+    },
+  };
+}
+
+export function updateAdminUser(
+  id: number,
+  updates: {
+    fullName?: string;
+    role?: AdminRole;
+    status?: AdminAccessStatus;
+    password?: string;
+  }
+): { ok: true; user: AdminUser } | { ok: false; error: string } {
+  const target = db
+    .prepare('SELECT * FROM admins WHERE id = ?')
+    .get(id) as Record<string, unknown> | undefined;
+
+  if (!target) {
+    return { ok: false, error: 'Akun admin tidak ditemukan.' };
+  }
+
+  const isPrimary = Number(target.is_primary) === 1 || String(target.username).toLowerCase() === 'tamantri';
+  const nextFullName =
+    updates.fullName !== undefined ? updates.fullName.trim() : String(target.full_name);
+  if (nextFullName.length < 2) {
+    return { ok: false, error: 'Nama lengkap wajib minimal 2 karakter.' };
+  }
+
+  const nextRole = updates.role || (String(target.role) as AdminRole);
+  const nextStatus: AdminAccessStatus = isPrimary
+    ? 'Aktif'
+    : updates.status === 'Nonaktif'
+    ? 'Nonaktif'
+    : 'Aktif';
+
+  const nextPasswordHash =
+    updates.password && updates.password.length > 0
+      ? (() => {
+          if (updates.password.length < 5) {
+            return null;
+          }
+          return hashPassword(updates.password);
+        })()
+      : String(target.password_hash);
+
+  if (nextPasswordHash === null) {
+    return { ok: false, error: 'Password baru minimal 5 karakter.' };
+  }
+
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE admins
+     SET full_name = ?, role = ?, status = ?, password_hash = ?, updated_at = ?
+     WHERE id = ?`
+  ).run(nextFullName, nextRole, nextStatus, nextPasswordHash, now, id);
+
+  if (nextStatus === 'Nonaktif') {
+    db.prepare('DELETE FROM admin_sessions WHERE admin_id = ?').run(id);
+  }
+
+  return {
+    ok: true,
+    user: {
+      id: Number(target.id),
+      username: String(target.username),
+      fullName: nextFullName,
+      role: nextRole,
+      status: nextStatus,
+      updatedAt: now,
+      createdAt: String(target.created_at),
     },
   };
 }

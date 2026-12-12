@@ -19,10 +19,12 @@ import {
   listAdmins,
   listAllReports,
   revokeAdminToken,
+  updateAdminUser,
   updateAppsScriptConfig,
   updateReportProgress,
   updateSettings,
   updateSheetDbConfig,
+  upsertVerifiedAdminFromSheet,
 } from './server/db';
 import { analyzeAndRespondTurn, generateOpeningPrompt } from './server/ai';
 import {
@@ -32,10 +34,19 @@ import {
   SheetsApiError,
   syncGoogleSpreadsheetRealtime,
 } from './server/sheets';
-import { validateAppsScriptUrl } from './src/utils/appsScriptConfig';
+import {
+  parseAppsScriptJsonResponse,
+  validateAppsScriptUrl,
+} from './src/utils/appsScriptConfig';
 import { computeAdminStats, validateProfileInput } from './src/utils/counselingLogic';
 import { extractSpreadsheetId } from './src/utils/sheetsParser';
-import { ADMIN_ROLES, AdminRole, FOLLOW_UP_STATUSES, FollowUpStatus } from './src/types';
+import {
+  ADMIN_ROLES,
+  AdminAccessStatus,
+  AdminRole,
+  FOLLOW_UP_STATUSES,
+  FollowUpStatus,
+} from './src/types';
 
 const PORT = 3000;
 
@@ -217,9 +228,78 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/login', (req, res) => {
-    const username = String(req.body?.username ?? '');
+  app.post('/api/admin/login', async (req, res) => {
+    const username = String(req.body?.username ?? '').trim();
     const password = String(req.body?.password ?? '');
+    if (!username || !password) {
+      res.status(400).json({ error: 'Username dan password admin wajib diisi.' });
+      return;
+    }
+
+    // Two-way verification: if Google Apps Script database is connected, verify against Daftar_Admin first
+    const scriptCfg = getAppsScriptConfig();
+    if (scriptCfg.webAppUrl) {
+      const validUrl = validateAppsScriptUrl(scriptCfg.webAppUrl);
+      if (validUrl.ok) {
+        try {
+          const sheetRes = await fetch(validUrl.normalizedUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'verifyAdminLogin',
+              username: username.toLowerCase(),
+              password,
+            }),
+            redirect: 'follow',
+          });
+          const parsed = parseAppsScriptJsonResponse<{
+            found?: boolean;
+            authenticated?: boolean;
+            error?: string;
+            user?: {
+              id?: number;
+              username?: string;
+              fullName?: string;
+              role?: AdminRole;
+              status?: AdminAccessStatus;
+              createdAt?: string;
+            };
+          }>(await sheetRes.text());
+
+          if (parsed.ok) {
+            if (parsed.data.authenticated && parsed.data.user?.username) {
+              const role = ADMIN_ROLES.includes(parsed.data.user.role as AdminRole)
+                ? (parsed.data.user.role as AdminRole)
+                : 'Guru BK';
+              const session = upsertVerifiedAdminFromSheet(
+                {
+                  username: parsed.data.user.username,
+                  fullName: parsed.data.user.fullName || parsed.data.user.username,
+                  role,
+                  status: parsed.data.user.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+                  createdAt: parsed.data.user.createdAt,
+                },
+                password
+              );
+              res.json(session);
+              return;
+            }
+            // If account explicitly exists in Spreadsheet and is disabled or password changed in Spreadsheet
+            if (parsed.data.found && parsed.data.authenticated === false) {
+              res.status(401).json({
+                error:
+                  parsed.data.error ||
+                  'Username/password tidak sesuai atau akun dinonaktifkan di Google Spreadsheet.',
+              });
+              return;
+            }
+          }
+        } catch {
+          // Gracefully fall back to local database when external Apps Script is temporarily unreachable
+        }
+      }
+    }
+
     const result = authenticateAdmin(username, password);
     if (!result) {
       res.status(401).json({ error: 'Username atau password admin salah.' });
@@ -300,19 +380,44 @@ async function startServer() {
     const password = String(req.body?.password ?? '');
     const fullName = String(req.body?.fullName ?? '');
     const role = String(req.body?.role ?? '') as AdminRole;
+    const status: AdminAccessStatus = req.body?.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif';
 
     if (!ADMIN_ROLES.includes(role)) {
       res.status(400).json({ error: 'Pilihan peran admin tidak valid.' });
       return;
     }
 
-    const created = createAdminUser(username, password, fullName, role);
+    const created = createAdminUser(username, password, fullName, role, status);
     if (!created.ok) {
       res.status(400).json({ error: (created as { ok: false; error: string }).error });
       return;
     }
 
     res.status(201).json({ user: created.user });
+  });
+
+  app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const fullName = req.body?.fullName !== undefined ? String(req.body.fullName) : undefined;
+    const role = req.body?.role !== undefined ? (String(req.body.role) as AdminRole) : undefined;
+    const status =
+      req.body?.status !== undefined
+        ? ((req.body.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif') as AdminAccessStatus)
+        : undefined;
+    const password = req.body?.password !== undefined ? String(req.body.password) : undefined;
+
+    if (role !== undefined && !ADMIN_ROLES.includes(role)) {
+      res.status(400).json({ error: 'Pilihan peran admin tidak valid.' });
+      return;
+    }
+
+    const updated = updateAdminUser(id, { fullName, role, status, password });
+    if (!updated.ok) {
+      res.status(400).json({ error: (updated as { ok: false; error: string }).error });
+      return;
+    }
+
+    res.json({ user: updated.user });
   });
 
   app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {

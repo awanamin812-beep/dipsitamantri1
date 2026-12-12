@@ -11,7 +11,9 @@ import {
   Image as ImageIcon,
   LogOut,
   Palette,
+  Pencil,
   Printer,
+  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   ADMIN_ROLES,
+  AdminAccessStatus,
   AdminRole,
   AdminStats,
   AdminUser,
@@ -40,12 +43,14 @@ import {
 } from '../types';
 import {
   deleteAdminUserInAppsScript,
+  fetchAdminsFromAppsScript,
   fetchAllFromAppsScript,
   initAppsScriptDatabase,
   pingAppsScriptDatabase,
   saveAdminUserToAppsScript,
   saveSettingsToAppsScript,
   syncAllToAppsScript,
+  updateAdminUserInAppsScript,
   updateReportProgressInAppsScript,
 } from '../lib/appsScriptApi';
 import { computeAdminStats } from '../utils/counselingLogic';
@@ -105,6 +110,37 @@ async function readImageFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function mergeAdminLists(base: AdminUser[], incoming: AdminUser[]): AdminUser[] {
+  const byUsername = new Map<string, AdminUser>();
+  for (const user of base) {
+    byUsername.set(user.username.toLowerCase(), user);
+  }
+  for (const remote of incoming) {
+    const key = remote.username.toLowerCase();
+    const existing = byUsername.get(key);
+    if (!existing) {
+      byUsername.set(key, remote);
+      continue;
+    }
+    const existingTs = existing.updatedAt || existing.createdAt || '';
+    const remoteTs = remote.updatedAt || remote.createdAt || '';
+    const useRemoteMeta = Boolean(remoteTs && (!existingTs || remoteTs > existingTs));
+    byUsername.set(key, {
+      ...existing,
+      fullName: useRemoteMeta ? remote.fullName : existing.fullName,
+      role: useRemoteMeta ? remote.role : existing.role,
+      status:
+        existing.username.toLowerCase() === 'tamantri'
+          ? 'Aktif'
+          : useRemoteMeta
+            ? remote.status || existing.status || 'Aktif'
+            : existing.status || remote.status || 'Aktif',
+      updatedAt: useRemoteMeta ? remote.updatedAt : existing.updatedAt || remote.updatedAt,
+    });
+  }
+  return Array.from(byUsername.values());
+}
+
 export function AdminDashboardView({
   settings,
   onSettingsUpdated,
@@ -138,12 +174,16 @@ export function AdminDashboardView({
   const [isSavingProgress, setIsSavingProgress] = useState(false);
   const [progressFeedback, setProgressFeedback] = useState('');
 
-  // Admin users state
+  // Admin users state (supports Create + Edit + Two-way Google Spreadsheet sync)
   const [adminList, setAdminList] = useState<AdminUser[]>([]);
+  const [editingAdmin, setEditingAdmin] = useState<AdminUser | null>(null);
   const [newFullName, setNewFullName] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<AdminRole>('Guru BK');
+  const [newStatus, setNewStatus] = useState<AdminAccessStatus>('Aktif');
+  const [isSavingAdmin, setIsSavingAdmin] = useState(false);
+  const [isSyncingAdmins, setIsSyncingAdmins] = useState(false);
   const [userActionMsg, setUserActionMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
@@ -208,24 +248,28 @@ export function AdminDashboardView({
         }
       }
 
-      // If Google Apps Script Web App URL is configured, read live online data via GET
-      if (activeCfg.webAppUrl) {
-        try {
-          const onlineData = await fetchAllFromAppsScript(activeCfg.webAppUrl);
-          const mergedReports =
-            onlineData.reports.length > 0 ? onlineData.reports : serverReports;
-          setReports(mergedReports);
-          setStats(computeAdminStats(mergedReports));
-          setAdminList(serverUsers);
-          return;
-        } catch {
-          // Gracefully fall back to server data if Apps Script is temporarily unreachable
-        }
-      }
-
+      // Render server data immediately so UI never flashes empty while reading Apps Script
       setReports(serverReports);
       setStats(computeAdminStats(serverReports));
       setAdminList(serverUsers);
+
+      // If Google Apps Script Web App URL is configured, merge live online data via GET
+      if (activeCfg.webAppUrl) {
+        try {
+          const onlineData = await fetchAllFromAppsScript(activeCfg.webAppUrl);
+          if (onlineData.reports.length > 0) {
+            setReports(onlineData.reports);
+            setStats(computeAdminStats(onlineData.reports));
+          }
+          if (onlineData.admins.length > 0) {
+            setAdminList((prev) =>
+              mergeAdminLists(prev.length > 0 ? prev : serverUsers, onlineData.admins)
+            );
+          }
+        } catch {
+          // Gracefully keep server data if Apps Script is temporarily unreachable
+        }
+      }
     } finally {
       setLoadingData(false);
     }
@@ -639,11 +683,136 @@ export function AdminDashboardView({
     }
   }
 
-  async function handleAddAdmin(e: FormEvent) {
+  function startEditingAdmin(target: AdminUser) {
+    setEditingAdmin(target);
+    setNewFullName(target.fullName);
+    setNewUsername(target.username);
+    setNewRole(target.role);
+    setNewStatus(target.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif');
+    setNewPassword('');
+    setUserActionMsg(null);
+  }
+
+  function cancelEditingAdmin() {
+    setEditingAdmin(null);
+    setNewFullName('');
+    setNewUsername('');
+    setNewPassword('');
+    setNewRole('Guru BK');
+    setNewStatus('Aktif');
+  }
+
+  async function handlePullAdminsFromSheet() {
+    if (!appsScriptConfig.webAppUrl) return;
+    setIsSyncingAdmins(true);
+    setUserActionMsg(null);
+    try {
+      const sheetAdmins = await fetchAdminsFromAppsScript(appsScriptConfig.webAppUrl);
+      if (sheetAdmins.length > 0) {
+        setAdminList(sheetAdmins);
+        setUserActionMsg({
+          type: 'ok',
+          text: `Berhasil memuat ${sheetAdmins.length} akun admin dari tab Daftar_Admin Google Spreadsheet.`,
+        });
+      } else {
+        setUserActionMsg({
+          type: 'err',
+          text: 'Tab Daftar_Admin di Google Spreadsheet masih kosong.',
+        });
+      }
+    } catch (err) {
+      setUserActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal menarik daftar admin dari Spreadsheet.',
+      });
+    } finally {
+      setIsSyncingAdmins(false);
+    }
+  }
+
+  async function handleSaveAdminForm(e: FormEvent) {
     e.preventDefault();
-    if (!token) return;
+    if (!token || isSavingAdmin) return;
     setUserActionMsg(null);
 
+    const passwordToSave = newPassword;
+
+    if (editingAdmin) {
+      if (passwordToSave && passwordToSave.length < 5) {
+        setUserActionMsg({ type: 'err', text: 'Password baru minimal 5 karakter.' });
+        return;
+      }
+      setIsSavingAdmin(true);
+      try {
+        const res = await fetch(`/api/admin/users/${editingAdmin.id}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            username: editingAdmin.username,
+            fullName: newFullName,
+            role: newRole,
+            status: editingAdmin.username === 'tamantri' ? 'Aktif' : newStatus,
+            password: passwordToSave || undefined,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setUserActionMsg({ type: 'err', text: data.error || 'Gagal memperbarui akun admin.' });
+          return;
+        }
+
+        const updatedUser: AdminUser = {
+          ...editingAdmin,
+          ...(data.user || {}),
+          username: editingAdmin.username,
+          fullName: newFullName.trim(),
+          role: newRole,
+          status: editingAdmin.username === 'tamantri' ? 'Aktif' : newStatus,
+          updatedAt: new Date().toISOString(),
+        };
+
+        setAdminList((prev) =>
+          prev.map((u) =>
+            u.id === editingAdmin.id || u.username === editingAdmin.username ? updatedUser : u
+          )
+        );
+
+        let syncedSheet = false;
+        if (appsScriptConfig.webAppUrl && appsScriptConfig.autoSync) {
+          try {
+            const latest = await updateAdminUserInAppsScript(
+              appsScriptConfig.webAppUrl,
+              updatedUser,
+              passwordToSave || undefined
+            );
+            if (latest.length > 0) {
+              setAdminList((prev) => mergeAdminLists(prev, latest));
+            }
+            syncedSheet = true;
+          } catch {
+            // Retain local update even if sheet is temporarily unreachable
+          }
+        }
+
+        cancelEditingAdmin();
+        setUserActionMsg({
+          type: 'ok',
+          text: syncedSheet
+            ? `Akun ${updatedUser.username} berhasil diperbarui dan disinkronkan ke Google Spreadsheet.`
+            : `Akun ${updatedUser.username} (${updatedUser.role}) berhasil diperbarui.`,
+        });
+      } catch {
+        setUserActionMsg({ type: 'err', text: 'Gagal menghubungi server.' });
+      } finally {
+        setIsSavingAdmin(false);
+      }
+      return;
+    }
+
+    setIsSavingAdmin(true);
     try {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
@@ -654,8 +823,9 @@ export function AdminDashboardView({
         body: JSON.stringify({
           fullName: newFullName,
           username: newUsername,
-          password: newPassword,
+          password: passwordToSave,
           role: newRole,
+          status: newStatus,
         }),
       });
       const data = await res.json();
@@ -664,19 +834,38 @@ export function AdminDashboardView({
         return;
       }
 
-      setAdminList((prev) => [...prev, data.user]);
+      const createdUser: AdminUser = {
+        ...data.user,
+        updatedAt: data.user?.updatedAt || new Date().toISOString(),
+      };
+      setAdminList((prev) => mergeAdminLists(prev, [createdUser]));
+      let syncedSheet = false;
       if (appsScriptConfig.webAppUrl && appsScriptConfig.autoSync) {
-        saveAdminUserToAppsScript(appsScriptConfig.webAppUrl, data.user).catch(() => {});
+        try {
+          const latest = await saveAdminUserToAppsScript(
+            appsScriptConfig.webAppUrl,
+            createdUser,
+            passwordToSave
+          );
+          if (latest.length > 0) {
+            setAdminList((prev) => mergeAdminLists(prev, latest));
+          }
+          syncedSheet = true;
+        } catch {
+          // Retain local save
+        }
       }
-      setNewFullName('');
-      setNewUsername('');
-      setNewPassword('');
+      cancelEditingAdmin();
       setUserActionMsg({
         type: 'ok',
-        text: `Akun ${data.user.fullName} (${data.user.role}) berhasil ditambahkan.`,
+        text: syncedSheet
+          ? `Akun ${createdUser.fullName} (${createdUser.username}) berhasil ditambahkan & disimpan ke Google Spreadsheet.`
+          : `Akun ${createdUser.fullName} (${createdUser.role}) berhasil ditambahkan.`,
       });
     } catch {
       setUserActionMsg({ type: 'err', text: 'Gagal menghubungi server.' });
+    } finally {
+      setIsSavingAdmin(false);
     }
   }
 
@@ -693,6 +882,9 @@ export function AdminDashboardView({
       if (!res.ok) {
         setUserActionMsg({ type: 'err', text: data.error || 'Gagal menghapus akun.' });
         return;
+      }
+      if (editingAdmin && editingAdmin.id === id) {
+        cancelEditingAdmin();
       }
       setAdminList((prev) => prev.filter((u) => u.id !== id));
       if (appsScriptConfig.webAppUrl && appsScriptConfig.autoSync && target) {
@@ -1321,18 +1513,36 @@ export function AdminDashboardView({
 
         {activeTab === 'users' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Add Admin Form */}
+            {/* Add / Edit Admin Form */}
             <div className="lg:col-span-5 bg-white/95 border border-emerald-900/10 rounded-3xl p-6 shadow-sm">
-              <div className="flex items-center gap-2.5 mb-4">
-                <UserPlus className="w-5 h-5 text-emerald-700" aria-hidden="true" />
-                <h3 className="text-lg font-bold text-emerald-950">Tambah Akun Admin Baru</h3>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2.5">
+                  {editingAdmin ? (
+                    <Pencil className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                  ) : (
+                    <UserPlus className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+                  )}
+                  <h3 className="text-lg font-bold text-emerald-950">
+                    {editingAdmin ? `Edit Akun: ${editingAdmin.username}` : 'Tambah Akun Admin Baru'}
+                  </h3>
+                </div>
+                {editingAdmin && (
+                  <button
+                    type="button"
+                    onClick={cancelEditingAdmin}
+                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
+                  >
+                    Batal Edit
+                  </button>
+                )}
               </div>
-              <p className="text-xs text-slate-600 mb-4">
-                Tambahkan akses masuk bagi Kepala Sekolah, Guru BK, atau Ahli Psikologi mitra
-                {` ${settings.schoolName}`}.
+              <p className="text-xs text-slate-600 mb-4 leading-relaxed">
+                {editingAdmin
+                  ? 'Perbarui nama, peran, status akses login, atau buat password baru. Perubahan otomatis disinkronkan dua arah ke tab Daftar_Admin Google Spreadsheet.'
+                  : `Tambahkan akses masuk bagi Kepala Sekolah, Guru BK, atau Ahli Psikologi mitra ${settings.schoolName}. Akun baru juga bisa dibuat langsung di tab Daftar_Admin Google Spreadsheet.`}
               </p>
 
-              <form onSubmit={handleAddAdmin} className="space-y-4">
+              <form onSubmit={handleSaveAdminForm} className="space-y-4">
                 <div>
                   <label
                     htmlFor="new-admin-fullname"
@@ -1351,25 +1561,46 @@ export function AdminDashboardView({
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="new-admin-role"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    Jabatan / Peran
-                  </label>
-                  <select
-                    id="new-admin-role"
-                    value={newRole}
-                    onChange={(e) => setNewRole(e.target.value as AdminRole)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                  >
-                    {ADMIN_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="new-admin-role"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      Jabatan / Peran
+                    </label>
+                    <select
+                      id="new-admin-role"
+                      value={newRole}
+                      onChange={(e) => setNewRole(e.target.value as AdminRole)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    >
+                      {ADMIN_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="new-admin-status"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      Status Akses Login
+                    </label>
+                    <select
+                      id="new-admin-status"
+                      value={editingAdmin?.username === 'tamantri' ? 'Aktif' : newStatus}
+                      disabled={editingAdmin?.username === 'tamantri'}
+                      onChange={(e) => setNewStatus(e.target.value as AdminAccessStatus)}
+                      className="w-full rounded-xl border border-slate-300 bg-white disabled:bg-slate-100 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    >
+                      <option value="Aktif">Aktif (Bisa Login)</option>
+                      <option value="Nonaktif">Nonaktif (Akses Ditutup)</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div>
@@ -1383,10 +1614,11 @@ export function AdminDashboardView({
                     id="new-admin-username"
                     type="text"
                     required
+                    disabled={Boolean(editingAdmin)}
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
                     placeholder="Contoh: gurubk_kotalama3"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    className="w-full rounded-xl border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
 
@@ -1395,15 +1627,19 @@ export function AdminDashboardView({
                     htmlFor="new-admin-password"
                     className="block text-xs font-semibold text-slate-700 mb-1"
                   >
-                    Password (minimal 5 karakter)
+                    {editingAdmin
+                      ? 'Password Baru (kosongkan jika tidak diubah)'
+                      : 'Password (minimal 5 karakter)'}
                   </label>
                   <input
                     id="new-admin-password"
                     type="password"
-                    required
+                    required={!editingAdmin}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Buat password aman"
+                    placeholder={
+                      editingAdmin ? 'Kosongkan untuk mempertahankan password lama' : 'Buat password aman'
+                    }
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
@@ -1421,53 +1657,118 @@ export function AdminDashboardView({
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition-colors cursor-pointer"
-                >
-                  Simpan Akun Admin
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={isSavingAdmin}
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+                  >
+                    {isSavingAdmin
+                      ? 'Menyimpan...'
+                      : editingAdmin
+                        ? 'Simpan Perubahan Akun'
+                        : 'Simpan Akun Admin'}
+                  </button>
+                  {editingAdmin && (
+                    <button
+                      type="button"
+                      onClick={cancelEditingAdmin}
+                      className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  )}
+                </div>
               </form>
             </div>
 
             {/* Admin List */}
-            <div className="lg:col-span-7 bg-white/95 border border-emerald-900/10 rounded-3xl p-6 shadow-sm">
-              <h3 className="text-lg font-bold text-emerald-950 mb-4">
-                Daftar Akun Pengelola Aktif
-              </h3>
+            <div className="lg:col-span-7 bg-white/95 border border-emerald-900/10 rounded-3xl p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-emerald-950">
+                    Daftar Akun Pengelola Aktif
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Terhubung 2 arah dengan tab <code className="font-mono">Daftar_Admin</code> di
+                    Google Spreadsheet.
+                  </p>
+                </div>
+                {appsScriptConfig.webAppUrl && (
+                  <button
+                    type="button"
+                    disabled={isSyncingAdmins}
+                    onClick={() => void handlePullAdminsFromSheet()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-xs font-semibold text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isSyncingAdmins ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Muat dari Spreadsheet (GET)</span>
+                  </button>
+                )}
+              </div>
+
               <div className="overflow-x-auto border border-slate-200 rounded-2xl">
                 <table className="w-full text-left border-collapse text-xs sm:text-sm">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
-                      <th className="py-3 px-4 font-semibold">Nama Lengkap</th>
+                      <th className="py-3 px-4 font-semibold">Nama &amp; Peran</th>
                       <th className="py-3 px-4 font-semibold">Username</th>
-                      <th className="py-3 px-4 font-semibold">Peran</th>
+                      <th className="py-3 px-4 font-semibold">Status Akses</th>
                       <th className="py-3 px-4 font-semibold text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {adminList.map((u) => (
-                      <tr key={u.id}>
-                        <td className="py-3 px-4 font-semibold text-slate-900">{u.fullName}</td>
-                        <td className="py-3 px-4 font-mono text-slate-700">{u.username}</td>
-                        <td className="py-3 px-4 text-slate-700">{u.role}</td>
-                        <td className="py-3 px-4 text-right">
-                          {u.username === 'tamantri' ? (
-                            <span className="text-xs text-slate-400">Akun Utama</span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAdmin(u.id)}
-                              aria-label={`Hapus akun ${u.fullName}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                    {adminList.map((u) => {
+                      const isInactive = u.status === 'Nonaktif';
+                      return (
+                        <tr key={`${u.id}-${u.username}`}>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900">{u.fullName}</div>
+                            <div className="text-xs text-slate-500">{u.role}</div>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-slate-700">{u.username}</td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`text-xs font-semibold ${
+                                isInactive ? 'text-rose-700' : 'text-emerald-700'
+                              }`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Hapus</span>
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                              {isInactive ? 'Nonaktif' : 'Aktif'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isSavingAdmin}
+                                onClick={() => startEditingAdmin(u)}
+                                aria-label={`Edit akun ${u.username}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 text-xs font-semibold cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+                              {u.username === 'tamantri' ? (
+                                <span className="text-[11px] text-slate-400 px-1">Utama</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteAdmin(u.id)}
+                                  aria-label={`Hapus akun ${u.fullName}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Hapus</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

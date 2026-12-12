@@ -66,11 +66,15 @@ export interface CounselingReport {
   messages: ChatMessage[];
 }
 
+export type AdminAccessStatus = 'Aktif' | 'Nonaktif';
+
 export interface AdminUser {
   id: number;
   username: string;
   fullName: string;
   role: AdminRole;
+  status?: AdminAccessStatus;
+  updatedAt?: string;
   createdAt: string;
 }
 

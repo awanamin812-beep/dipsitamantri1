@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import { analyzeAndRespondTurn, generateOpeningPrompt } from '../server/ai';
 import {
   ADMIN_ROLES,
+  AdminAccessStatus,
   AdminRole,
   AdminUser,
   AppSettings,
@@ -75,7 +76,9 @@ interface RuntimeAdminRecord {
   passwordHash: string;
   fullName: string;
   role: AdminRole;
+  status: AdminAccessStatus;
   isPrimary: boolean;
+  updatedAt: string;
   createdAt: string;
 }
 
@@ -109,7 +112,9 @@ const runtimeAdmins: RuntimeAdminRecord[] = [
     passwordHash: hashPassword(PRIMARY_ADMIN_PASSWORD),
     fullName: 'Bapak Fajar (Ketua Tim TPPK)',
     role: 'Ketua TPPK',
+    status: 'Aktif',
     isPrimary: true,
+    updatedAt: '2026-01-01T00:00:00.000Z',
     createdAt: '2026-01-01T00:00:00.000Z',
   },
 ];
@@ -122,6 +127,8 @@ function toPublicAdmin(record: RuntimeAdminRecord): AdminUser {
     username: record.username,
     fullName: record.fullName,
     role: record.role,
+    status: record.status,
+    updatedAt: record.updatedAt,
     createdAt: record.createdAt,
   };
 }
@@ -410,9 +417,67 @@ app.post('/api/curhat/message', async (req, res) => {
   }
 });
 
-app.post('/api/admin/login', (req, res) => {
+app.post('/api/admin/login', async (req, res) => {
   const username = String(req.body?.username ?? '').trim().toLowerCase();
   const password = String(req.body?.password ?? '');
+  if (!username || !password) {
+    res.status(400).json({ error: 'Username dan password admin wajib diisi.' });
+    return;
+  }
+
+  // Two-way authentication against Google Spreadsheet Daftar_Admin when Web App URL is configured
+  if (runtimeAppsScriptConfig.webAppUrl) {
+    const validUrl = validateAppsScriptUrl(runtimeAppsScriptConfig.webAppUrl);
+    if (validUrl.ok) {
+      try {
+        const sheetRes = await fetch(validUrl.normalizedUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'verifyAdminLogin',
+            username,
+            password,
+          }),
+          redirect: 'follow',
+        });
+        const parsed = parseAppsScriptJsonResponse<{
+          found?: boolean;
+          authenticated?: boolean;
+          error?: string;
+          user?: AdminUser;
+        }>(await sheetRes.text());
+
+        if (parsed.ok) {
+          if (parsed.data.authenticated && parsed.data.user?.username) {
+            const role = ADMIN_ROLES.includes(parsed.data.user.role)
+              ? parsed.data.user.role
+              : 'Guru BK';
+            const user: AdminUser = {
+              id: Number(parsed.data.user.id) || Date.now(),
+              username: parsed.data.user.username.trim().toLowerCase(),
+              fullName: parsed.data.user.fullName || parsed.data.user.username,
+              role,
+              status: parsed.data.user.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+              updatedAt: parsed.data.user.updatedAt || new Date().toISOString(),
+              createdAt: parsed.data.user.createdAt || new Date().toISOString(),
+            };
+            res.json({ token: signSessionToken(user), user });
+            return;
+          }
+          if (parsed.data.found && parsed.data.authenticated === false) {
+            res.status(401).json({
+              error:
+                parsed.data.error ||
+                'Username/password tidak sesuai atau akun dinonaktifkan di Google Spreadsheet.',
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall back smoothly if external Apps Script is unreachable
+      }
+    }
+  }
 
   if (
     safeEqualStrings(username, PRIMARY_ADMIN_USERNAME) &&
@@ -425,7 +490,7 @@ app.post('/api/admin/login', (req, res) => {
   }
 
   const found = runtimeAdmins.find((a) => a.username.toLowerCase() === username);
-  if (!found || !verifyPassword(password, found.passwordHash)) {
+  if (!found || found.status === 'Nonaktif' || !verifyPassword(password, found.passwordHash)) {
     res.status(401).json({ error: 'Username atau password admin salah.' });
     return;
   }
@@ -495,6 +560,7 @@ app.post('/api/admin/users', requireAdmin, (req, res) => {
   const password = String(req.body?.password ?? '');
   const fullName = String(req.body?.fullName ?? '').trim();
   const role = String(req.body?.role ?? '') as AdminRole;
+  const status: AdminAccessStatus = req.body?.status === 'Nonaktif' ? 'Nonaktif' : 'Aktif';
 
   if (!ADMIN_ROLES.includes(role)) {
     res.status(400).json({ error: 'Pilihan peran admin tidak valid.' });
@@ -517,24 +583,84 @@ app.post('/api/admin/users', requireAdmin, (req, res) => {
     return;
   }
 
+  const now = new Date().toISOString();
   const created: RuntimeAdminRecord = {
     id: Date.now(),
     username,
     passwordHash: hashPassword(password),
     fullName,
     role,
+    status,
     isPrimary: false,
-    createdAt: new Date().toISOString(),
+    updatedAt: now,
+    createdAt: now,
   };
   runtimeAdmins.push(created);
   res.status(201).json({ user: toPublicAdmin(created) });
+});
+
+app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const fullName = req.body?.fullName !== undefined ? String(req.body.fullName).trim() : undefined;
+  const role = req.body?.role !== undefined ? (String(req.body.role) as AdminRole) : undefined;
+  const status: AdminAccessStatus | undefined =
+    req.body?.status !== undefined
+      ? req.body.status === 'Nonaktif'
+        ? 'Nonaktif'
+        : 'Aktif'
+      : undefined;
+  const password = req.body?.password !== undefined ? String(req.body.password) : undefined;
+
+  if (role !== undefined && !ADMIN_ROLES.includes(role)) {
+    res.status(400).json({ error: 'Pilihan peran admin tidak valid.' });
+    return;
+  }
+  if (fullName !== undefined && fullName.length < 2) {
+    res.status(400).json({ error: 'Nama lengkap minimal 2 karakter.' });
+    return;
+  }
+  if (password && password.length < 5) {
+    res.status(400).json({ error: 'Password baru minimal 5 karakter.' });
+    return;
+  }
+
+  const idx = runtimeAdmins.findIndex((a) => a.id === id);
+  const now = new Date().toISOString();
+  if (idx >= 0) {
+    const current = runtimeAdmins[idx];
+    runtimeAdmins[idx] = {
+      ...current,
+      fullName: fullName ?? current.fullName,
+      role: role ?? current.role,
+      status: current.isPrimary ? 'Aktif' : status ?? current.status,
+      passwordHash: password ? hashPassword(password) : current.passwordHash,
+      updatedAt: now,
+    };
+    res.json({ user: toPublicAdmin(runtimeAdmins[idx]) });
+    return;
+  }
+
+  // Stateless serverless: user may originate directly from Google Spreadsheet
+  res.json({
+    ok: true,
+    user: {
+      id,
+      username: String(req.body?.username || ''),
+      fullName: fullName || '',
+      role: role || 'Guru BK',
+      status: status || 'Aktif',
+      updatedAt: now,
+      createdAt: now,
+    },
+  });
 });
 
 app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const idx = runtimeAdmins.findIndex((a) => a.id === id);
   if (idx < 0) {
-    res.status(404).json({ error: 'Akun admin tidak ditemukan.' });
+    // Allow deletion of sheet-only admin on stateless serverless
+    res.json({ ok: true });
     return;
   }
   if (runtimeAdmins[idx].isPrimary) {

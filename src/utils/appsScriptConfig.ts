@@ -8,16 +8,27 @@ import {
 export const ADMIN_SHEET_HEADERS = [
   'ID',
   'Username',
+  'Password_Login',
   'Nama_Lengkap',
   'Peran',
+  'Status_Akses',
+  'Terakhir_Diperbarui',
   'Dibuat_Pada',
+];
+
+export const EDUKASI_SHEET_HEADERS = [
+  'No',
+  'Jenis_Perundungan',
+  'Penjelasan_Singkat',
+  'Contoh_Perilaku',
+  'Langkah_Aman_Siswa',
 ];
 
 export const APPS_SCRIPT_SHEET_SCHEMA = [
   {
     name: 'Laporan_Curhat',
-    appMenu: 'Curhat Aman · Statistik & Rekap',
-    desc: 'Database utama seluruh sesi Curhat Aman, hasil deteksi AI, urgensi TPPK, dan status tindak lanjut (dilengkapi dropdown validasi).',
+    appMenu: 'Curhat Aman · Admin Statistik & Rekap',
+    desc: 'Database utama seluruh sesi Curhat Aman, hasil deteksi AI, urgensi TPPK, dan status tindak lanjut dengan dropdown validasi.',
     columns: LAPORAN_HEADERS,
   },
   {
@@ -29,8 +40,14 @@ export const APPS_SCRIPT_SHEET_SCHEMA = [
   {
     name: 'Statistik_Ringkas',
     appMenu: 'Admin · Statistik & Rekap',
-    desc: 'Ringkasan KPI, distribusi 6 kategori deteksi AI, 5 suasana hati awal pelapor, dan progres tindak lanjut TPPK secara otomatis.',
+    desc: 'Ringkasan KPI, distribusi 6 kategori deteksi AI, 5 suasana hati awal pelapor, dan progres tindak lanjut TPPK otomatis.',
     columns: STATISTIK_HEADERS,
+  },
+  {
+    name: 'Edukasi_Perundungan',
+    appMenu: 'Mengenali Perundungan (Edukasi)',
+    desc: 'Referensi 5 jenis perundungan dan langkah aman siswa agar seluruh menu utama aplikasi tersedia lengkap di Google Spreadsheet.',
+    columns: EDUKASI_SHEET_HEADERS,
   },
   {
     name: 'Pengaturan_TPPK',
@@ -40,41 +57,51 @@ export const APPS_SCRIPT_SHEET_SCHEMA = [
   },
   {
     name: 'Daftar_Admin',
-    appMenu: 'Admin · Manajemen Admin',
-    desc: 'Daftar akun pengelola TPPK termasuk akun utama tamantri (tanpa menyimpan kata sandi mentah demi keamanan).',
+    appMenu: 'Admin · Login & Manajemen Admin (2 Arah)',
+    desc: 'Kelola username, Password_Login, peran, dan Status_Akses (Aktif/Nonaktif) untuk akses masuk admin aplikasi dua arah.',
     columns: ADMIN_SHEET_HEADERS,
   },
 ];
 
 export const APPS_SCRIPT_CUSTOM_MENU_ITEMS = [
   {
-    label: 'Statistik & Rekap Curhat',
+    label: 'Curhat Aman — Rekap Laporan',
     targetSheet: 'Laporan_Curhat',
-    appMatch: 'Admin → Statistik & Rekap',
+    appMatch: 'Curhat Aman & Statistik Rekap',
   },
   {
-    label: 'Transkrip Percakapan DIPSI',
+    label: 'Curhat Aman — Transkrip DIPSI',
     targetSheet: 'Transkrip_Pesan',
     appMatch: 'Curhat Aman → Riwayat Percakapan',
   },
   {
-    label: 'Perbarui Ringkasan Statistik & Mood',
+    label: 'Mengenali Perundungan — Edukasi',
+    targetSheet: 'Edukasi_Perundungan',
+    appMatch: 'Menu Mengenali Perundungan',
+  },
+  {
+    label: 'Admin — Perbarui Statistik & Mood',
     targetSheet: 'Statistik_Ringkas',
     appMatch: 'Admin → Grafik Kategori & Suasana Hati',
   },
   {
-    label: 'Manajemen Admin TPPK',
+    label: 'Admin — Daftar Login & Akses TPPK',
     targetSheet: 'Daftar_Admin',
-    appMatch: 'Admin → Manajemen Admin',
+    appMatch: 'Admin → Manajemen Admin (2 Arah)',
   },
   {
-    label: 'Pengaturan Tampilan & TPPK',
+    label: 'Admin — Tambah / Edit User & Password',
+    targetSheet: 'Dialog Form → Daftar_Admin',
+    appMatch: 'Buat/Edit Login Admin langsung dari Sheet',
+  },
+  {
+    label: 'Admin — Pengaturan Tampilan & TPPK',
     targetSheet: 'Pengaturan_TPPK',
     appMatch: 'Admin → Pengaturan Tampilan',
   },
   {
-    label: 'Inisialisasi / Perbaiki 5 Tab Database',
-    targetSheet: 'Semua 5 Tab + Dropdown Validasi',
+    label: 'Setup — Inisialisasi Semua Menu & 6 Tab',
+    targetSheet: 'Semua 6 Tab + Dropdown + Akun tamantri',
     appMatch: 'Admin → Database Spreadsheet',
   },
 ];
@@ -94,57 +121,69 @@ export const APPS_SCRIPT_SETUP_STEPS: AppsScriptStep[] = [
     details: [
       'Buka Google Drive (drive.google.com) lalu klik Baru (+ New) → Google Spreadsheet (Google Sheets).',
       'Beri nama file, misalnya: Database DIPSI Tamantri - SDN Kotalama 3.',
-      'Tidak perlu membuat tab atau judul kolom secara manual — skrip Code.gs akan membuatnya otomatis beserta menu kustom DIPSI Tamantri.',
+      'Biarkan kosong — skrip Code.gs akan otomatis membuat seluruh 6 tab, kolom login admin, dropdown validasi, dan bilah menu DIPSI Tamantri.',
     ],
   },
   {
     stepNumber: 2,
     title: 'Buka Editor Google Apps Script',
-    summary: 'Masuk ke editor skrip yang terhubung langsung dengan file Spreadsheet tersebut.',
+    summary: 'Masuk ke editor skrip yang terikat langsung dengan file Spreadsheet tersebut.',
     details: [
       'Pada bilah menu atas Google Spreadsheet, klik Ekstensi (Extensions) → Apps Script.',
-      'Tab browser baru akan terbuka menampilkan berkas bawaan bernama Code.gs.',
+      'Tab baru akan terbuka menampilkan berkas bawaan bernama Code.gs.',
     ],
   },
   {
     stepNumber: 3,
-    title: 'Salin & Tempel Kode Code.gs',
+    title: 'Salin, Tempel & Simpan Kode Code.gs',
     summary: 'Ganti seluruh isi editor dengan kode API database online & menu kustom DIPSI Tamantri.',
     details: [
       'Klik tombol "Salin Kode (.gs)" pada panel Kode Google Apps Script di bawah halaman ini.',
-      'Hapus seluruh kode bawaan (function myFunction() {}) di editor Apps Script, lalu tempel (Ctrl+V / Cmd+V).',
-      'Beri judul proyek (misal: API Database DIPSI Tamantri) lalu klik ikon Simpan (Ctrl+S), kemudian muat ulang Google Spreadsheet agar menu "DIPSI Tamantri" muncul di bilah atas.',
+      'Pilih semua (Ctrl+A) lalu hapus kode bawaan di editor Apps Script, kemudian tempel (Ctrl+V / Cmd+V).',
+      'Beri judul proyek (misal: API Database DIPSI Tamantri) lalu klik ikon Simpan (Ctrl+S).',
     ],
   },
   {
     stepNumber: 4,
-    title: 'Deploy sebagai Aplikasi Web (Web App)',
-    summary: 'Publikasikan skrip menjadi endpoint API online yang mendukung metode GET dan POST bebas CORS.',
+    title: 'Jalankan Setup Awal agar Semua Menu & 6 Tab Masuk ke Spreadsheet',
+    summary: 'Aktifkan bilah menu kustom "DIPSI Tamantri" dan bangun seluruh 6 tab secara otomatis.',
     details: [
-      'Klik tombol biru Terapkan (Deploy) di pojok kanan atas → pilih Deployment baru (New deployment).',
-      'Klik ikon roda gigi di samping "Pilih jenis" (Select type) → pilih Aplikasi web (Web app).',
-      'Isi deskripsi: Database Online DIPSI Tamantri v2.',
-      'Atur "Jalankan sebagai" (Execute as): Saya (Me).',
-      'Atur "Yang memiliki akses" (Who has access): Siapa saja (Anyone) agar siswa, orang tua, dan admin bisa terhubung online tanpa popup login Google.',
+      'Di bilah atas editor Apps Script, pilih fungsi "setupDatabaseFromMenu" pada dropdown fungsi di sebelah tombol Jalankan (Run), lalu klik Jalankan (Run).',
+      'Setujui izin akses (Review permissions → pilih akun Google → Lanjutan / Advanced → Buka proyek → Izinkan / Allow).',
+      'Kembali ke tab Google Spreadsheet lalu muat ulang halaman (F5 / Refresh): bilah menu "DIPSI Tamantri" akan muncul di sebelah menu Bantuan (Help), dan 6 tab (termasuk Daftar_Admin dengan kolom Password_Login & Status_Akses serta Edukasi_Perundungan) langsung tersedia.',
     ],
   },
   {
     stepNumber: 5,
-    title: 'Berikan Izin Akses (Authorize Access)',
-    summary: 'Setujui izin agar skrip dapat membaca dan menulis data ke Spreadsheet milik Anda.',
+    title: 'Deploy sebagai Aplikasi Web (Web App)',
+    summary: 'Publikasikan skrip menjadi endpoint API online GET & POST (text/plain) bebas CORS.',
     details: [
-      'Klik tombol Terapkan (Deploy) → klik Izinkan akses (Authorize access) → pilih akun Google Anda.',
-      'Jika muncul layar "Google hasn\'t verified this app", klik Lanjutan (Advanced) → klik Buka API Database DIPSI Tamantri (tidak aman / unsafe) → klik Izinkan (Allow).',
+      'Di editor Apps Script, klik tombol biru Terapkan (Deploy) di pojok kanan atas → pilih Deployment baru (New deployment).',
+      'Klik ikon roda gigi di samping "Pilih jenis" (Select type) → pilih Aplikasi web (Web app).',
+      'Isi deskripsi: Database Online & Login Admin 2 Arah DIPSI Tamantri.',
+      'Atur "Jalankan sebagai" (Execute as): Saya (Me).',
+      'Atur "Yang memiliki akses" (Who has access): Siapa saja (Anyone) agar aplikasi dapat membaca/menulis data dan memverifikasi login admin secara online.',
+      'Jika sebelumnya sudah pernah deploy lalu memperbarui Code.gs, klik Terapkan → Kelola deployment → klik ikon pensil (Edit) → pilih Versi baru (New version) → Terapkan.',
     ],
   },
   {
     stepNumber: 6,
-    title: 'Salin URL Web App & Hubungkan ke Aplikasi',
-    summary: 'Tempelkan URL hasil deploy ke formulir konfigurasi di atas (dan ke Vercel Environment Variables jika deploy di Vercel).',
+    title: 'Hubungkan URL Web App (/exec) ke Aplikasi & Vercel',
+    summary: 'Tempelkan URL hasil deploy agar aplikasi dan Google Spreadsheet tersambung dua arah.',
     details: [
       'Salin URL Aplikasi Web (Web app URL) yang berawalan https://script.google.com/macros/s/... dan berakhiran /exec.',
-      'Tempelkan URL tersebut ke kolom "URL Google Apps Script Web App" di atas, lalu klik "Uji & Simpan Koneksi Online".',
-      'Jika aplikasi di-deploy di Vercel, tambahkan GEMINI_API_KEY dan APPS_SCRIPT_WEB_APP_URL di Project Settings → Environment Variables agar sesi AI dan database Spreadsheet selalu aktif.',
+      'Tempelkan ke kolom "URL Google Apps Script Web App" di atas, lalu klik "Uji & Simpan Koneksi Online".',
+      'Jika aplikasi di-deploy di Vercel (*.vercel.app), tambahkan GEMINI_API_KEY dan APPS_SCRIPT_WEB_APP_URL pada Project Settings → Environment Variables di Vercel lalu Redeploy.',
+    ],
+  },
+  {
+    stepNumber: 7,
+    title: 'Kelola User & Password Admin Dua Arah (Spreadsheet ↔ Aplikasi)',
+    summary: 'Tambah atau ubah akun admin dari Spreadsheet maupun dari aplikasi secara otomatis tersinkronisasi.',
+    details: [
+      'Dari Google Spreadsheet: buka menu DIPSI Tamantri → Admin — Tambah / Edit User & Password, atau ketik langsung baris baru di tab Daftar_Admin (Username, Password_Login, Nama_Lengkap, Peran, Status_Akses = Aktif).',
+      'Saat user baru tersebut login di menu Admin aplikasi, server otomatis memverifikasi ke Google Spreadsheet dan mengizinkan masuk (atau menolak jika Status_Akses = Nonaktif).',
+      'Dari Aplikasi: tambah, edit nama/peran/status, atau ubah password di tab Manajemen Admin — perubahan langsung dikirim ke tab Daftar_Admin via POST text/plain.',
     ],
   },
 ];
@@ -272,15 +311,19 @@ export function parseAppsScriptJsonResponse<T extends Record<string, unknown>>(
 
 export const APPS_SCRIPT_CODE_GS = `/**
  * ============================================================================
- * DIPSI TAMANTRI — API Database Online & Menu Google Spreadsheet (Code.gs)
+ * DIPSI TAMANTRI — API Database Online, Login Admin 2 Arah & Menu Sheet (Code.gs)
  * SDN Kotalama 3 · Deteksi Perundungan Sejak Dini
  * ============================================================================
- * Fitur terintegrasi sesuai menu aplikasi DIPSI Tamantri:
- * - Menu kustom "DIPSI Tamantri" di bilah atas Google Spreadsheet (onOpen)
- * - 5 Tab otomatis: Laporan_Curhat, Transkrip_Pesan, Statistik_Ringkas,
- *   Pengaturan_TPPK, dan Daftar_Admin
- * - Validasi dropdown otomatis untuk Kategori AI, Progress Tindak Lanjut, & Peran
- * - API Online GET (baca data) & POST text/plain (simpan bebas CORS)
+ * Fitur Lengkap Terhubung 2 Arah dengan Aplikasi:
+ * 1. Menu kustom "DIPSI Tamantri" di bilah atas Google Spreadsheet (onOpen)
+ *    mencakup seluruh menu aplikasi: Curhat Aman, Mengenali Perundungan,
+ *    Statistik & Mood, Manajemen User & Password Admin, serta Pengaturan TPPK.
+ * 2. Tab "Daftar_Admin" dilengkapi kolom Username, Password_Login (terhash SHA-256
+ *    otomatis saat disimpan/diverifikasi), Nama_Lengkap, Peran, & Status_Akses.
+ * 3. Buat/edit user & password langsung di Spreadsheet atau dari aplikasi ->
+ *    langsung bisa login ke menu Admin aplikasi (dua arah).
+ * 4. API Online GET (baca data aman tanpa membocorkan password) & POST text/plain
+ *    (simpan data bebas CORS).
  * ============================================================================
  */
 
@@ -288,6 +331,7 @@ var SHEET_NAMES = {
   LAPORAN: 'Laporan_Curhat',
   TRANSKRIP: 'Transkrip_Pesan',
   STATISTIK: 'Statistik_Ringkas',
+  EDUKASI: 'Edukasi_Perundungan',
   PENGATURAN: 'Pengaturan_TPPK',
   ADMIN: 'Daftar_Admin'
 };
@@ -322,6 +366,11 @@ var ADMIN_ROLES = [
   'Ahli Psikologi'
 ];
 
+var ACCESS_STATUSES = [
+  'Aktif',
+  'Nonaktif'
+];
+
 var HEADERS = {
   LAPORAN: [
     'ID',
@@ -350,28 +399,68 @@ var HEADERS = {
     'Waktu'
   ],
   STATISTIK: ['Metrik', 'Nilai', 'Keterangan'],
+  EDUKASI: [
+    'No',
+    'Jenis_Perundungan',
+    'Penjelasan_Singkat',
+    'Contoh_Perilaku',
+    'Langkah_Aman_Siswa'
+  ],
   PENGATURAN: ['Kunci', 'Nilai'],
-  ADMIN: ['ID', 'Username', 'Nama_Lengkap', 'Peran', 'Dibuat_Pada']
+  ADMIN: [
+    'ID',
+    'Username',
+    'Password_Login',
+    'Nama_Lengkap',
+    'Peran',
+    'Status_Akses',
+    'Terakhir_Diperbarui',
+    'Dibuat_Pada'
+  ]
 };
 
 /**
  * ============================================================================
- * MENU KUSTOM DI GOOGLE SPREADSHEET (DISESUAIKAN DENGAN MENU APLIKASI)
+ * MENU KUSTOM DI GOOGLE SPREADSHEET (SELURUH MENU APLIKASI MASUK KE SHEET)
  * ============================================================================
  */
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
   ui.createMenu('DIPSI Tamantri')
-    .addItem('Statistik & Rekap Curhat', 'openLaporanSheet')
-    .addItem('Transkrip Percakapan DIPSI', 'openTranskripSheet')
-    .addItem('Perbarui Ringkasan Statistik & Mood', 'refreshAndOpenStatistik')
+    .addItem('Curhat Aman — Rekap Laporan', 'openLaporanSheet')
+    .addItem('Curhat Aman — Transkrip DIPSI', 'openTranskripSheet')
+    .addItem('Mengenali Perundungan — Materi Edukasi', 'openEdukasiSheet')
     .addSeparator()
-    .addItem('Manajemen Admin TPPK', 'openAdminSheet')
-    .addItem('Pengaturan Tampilan & TPPK', 'openPengaturanSheet')
+    .addItem('Admin — Perbarui Statistik & Mood', 'refreshAndOpenStatistik')
+    .addItem('Admin — Daftar Login & Akses TPPK', 'openAdminSheet')
+    .addItem('Admin — Tambah / Edit User & Password', 'openAddEditAdminDialog')
+    .addItem('Admin — Amankan (Hash) Password di Sheet', 'hashPlainPasswordsFromMenu')
+    .addItem('Admin — Pengaturan Tampilan & TPPK', 'openPengaturanSheet')
     .addSeparator()
-    .addItem('Inisialisasi / Perbaiki 5 Tab Database', 'setupDatabaseFromMenu')
-    .addItem('Panduan Koneksi Web App', 'showConnectionHelp')
+    .addItem('Setup — Inisialisasi Semua Menu & 6 Tab', 'setupDatabaseFromMenu')
+    .addItem('Setup — Panduan Deploy & Koneksi Web App', 'showConnectionHelp')
     .addToUi();
+}
+
+/**
+ * Jalankan fungsi ini dari Editor Apps Script (Run -> setupDatabaseFromMenu)
+ * untuk membuat seluruh 6 tab, validasi dropdown, akun admin awal, dan menu.
+ */
+function setupDatabaseFromMenu() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var created = ensureDatabaseSheets(ss);
+  refreshStatisticsSheet(ss, new Date().toISOString());
+  try {
+    onOpen();
+  } catch (_) {}
+  var msg = created.length > 0
+    ? 'Berhasil membuat tab baru: ' + created.join(', ') + '. Muat ulang (Refresh) Google Spreadsheet agar menu DIPSI Tamantri tampil di bilah atas.'
+    : 'Seluruh 6 tab database, kolom login admin (Password_Login & Status_Akses), validasi dropdown, dan statistik sudah lengkap.';
+  try {
+    SpreadsheetApp.getUi().alert('Inisialisasi Database DIPSI Tamantri', msg, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (_) {
+    Logger.log(msg);
+  }
 }
 
 function openLaporanSheet() {
@@ -384,6 +473,12 @@ function openTranskripSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureDatabaseSheets(ss);
   ss.setActiveSheet(ss.getSheetByName(SHEET_NAMES.TRANSKRIP));
+}
+
+function openEdukasiSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureDatabaseSheets(ss);
+  ss.setActiveSheet(ss.getSheetByName(SHEET_NAMES.EDUKASI));
 }
 
 function refreshAndOpenStatistik() {
@@ -406,14 +501,96 @@ function openPengaturanSheet() {
   ss.setActiveSheet(ss.getSheetByName(SHEET_NAMES.PENGATURAN));
 }
 
-function setupDatabaseFromMenu() {
+/**
+ * Dialog interaktif langsung di Google Spreadsheet untuk menambah atau mengedit
+ * user & password admin yang terhubung 2 arah dengan login aplikasi.
+ */
+function openAddEditAdminDialog() {
+  var ui = SpreadsheetApp.getUi();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var created = ensureDatabaseSheets(ss);
-  refreshStatisticsSheet(ss, new Date().toISOString());
-  var msg = created.length > 0
-    ? 'Berhasil membuat tab baru: ' + created.join(', ') + ' beserta validasi dropdown & data awal.'
-    : 'Seluruh 5 tab database, validasi dropdown, dan statistik sudah siap digunakan.';
-  SpreadsheetApp.getUi().alert('Inisialisasi Database DIPSI Tamantri', msg, SpreadsheetApp.getUi().ButtonSet.OK);
+  ensureDatabaseSheets(ss);
+
+  var uRes = ui.prompt(
+    'Tambah / Edit Admin TPPK (1/4)',
+    'Masukkan Username login (huruf kecil, minimal 3 karakter).\\nJika username sudah ada, data & password akan diperbarui:',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (uRes.getSelectedButton() !== ui.Button.OK) return;
+  var username = String(uRes.getResponseText() || '').trim().toLowerCase();
+  if (username.length < 3) {
+    ui.alert('Username minimal 3 karakter.');
+    return;
+  }
+
+  var pRes = ui.prompt(
+    'Tambah / Edit Admin TPPK (2/4)',
+    'Masukkan Password baru untuk "' + username + '" (minimal 5 karakter; kosongkan jika hanya ingin mengubah nama/peran akun lama):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (pRes.getSelectedButton() !== ui.Button.OK) return;
+  var rawPassword = String(pRes.getResponseText() || '');
+
+  var nRes = ui.prompt(
+    'Tambah / Edit Admin TPPK (3/4)',
+    'Masukkan Nama Lengkap admin (contoh: Ibu Siti - Guru BK):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (nRes.getSelectedButton() !== ui.Button.OK) return;
+  var fullName = String(nRes.getResponseText() || '').trim();
+  if (fullName.length < 2) {
+    ui.alert('Nama lengkap wajib diisi.');
+    return;
+  }
+
+  var rRes = ui.prompt(
+    'Tambah / Edit Admin TPPK (4/4)',
+    'Masukkan Peran (pilih salah satu: Ketua TPPK / Kepala Sekolah / Guru BK / Ahli Psikologi):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (rRes.getSelectedButton() !== ui.Button.OK) return;
+  var roleInput = String(rRes.getResponseText() || '').trim();
+  var role = ADMIN_ROLES.indexOf(roleInput) !== -1 ? roleInput : 'Guru BK';
+
+  var existingRow = findAdminRowByUsername(ss, username);
+  if (!existingRow && rawPassword.length < 5) {
+    ui.alert('Untuk akun baru, password wajib minimal 5 karakter.');
+    return;
+  }
+  if (rawPassword && rawPassword.length < 5) {
+    ui.alert('Password baru minimal 5 karakter.');
+    return;
+  }
+
+  var now = new Date().toISOString();
+  upsertAdminRow(ss, {
+    id: existingRow ? existingRow.id : Date.now(),
+    username: username,
+    password: rawPassword || undefined,
+    fullName: fullName,
+    role: role,
+    status: 'Aktif',
+    updatedAt: now,
+    createdAt: existingRow ? existingRow.createdAt : now
+  });
+
+  ss.setActiveSheet(ss.getSheetByName(SHEET_NAMES.ADMIN));
+  ss.toast('Akun admin "' + username + '" berhasil disimpan dan langsung aktif untuk login aplikasi.', 'DIPSI Tamantri', 5);
+}
+
+/**
+ * Mengamankan (hash SHA-256 + salt) seluruh password teks biasa yang diketik manual di tab Daftar_Admin
+ */
+function hashPlainPasswordsFromMenu() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureDatabaseSheets(ss);
+  var count = hashAllPlainPasswordsInSheet(ss);
+  ss.toast(
+    count > 0
+      ? count + ' password di Daftar_Admin berhasil diamankan (SHA-256).'
+      : 'Semua password di Daftar_Admin sudah dalam format aman.',
+    'DIPSI Tamantri',
+    4
+  );
 }
 
 function showConnectionHelp() {
@@ -422,13 +599,93 @@ function showConnectionHelp() {
     'Spreadsheet: ' + ss.getName(),
     'URL Spreadsheet: ' + ss.getUrl(),
     '',
-    'Langkah koneksi ke aplikasi DIPSI Tamantri:',
+    'Panduan singkat memasang & menghubungkan ke aplikasi DIPSI Tamantri:',
     '1. Klik Ekstensi -> Apps Script -> Terapkan (Deploy) -> Deployment baru -> Aplikasi web.',
     '2. Jalankan sebagai: Saya (Me) | Yang memiliki akses: Siapa saja (Anyone).',
     '3. Salin URL Web App (.../exec) lalu tempel di Menu Admin -> Database Spreadsheet.',
-    '4. Jika di-deploy di Vercel, tambahkan juga env var APPS_SCRIPT_WEB_APP_URL dan GEMINI_API_KEY.'
+    '4. User & Password di tab Daftar_Admin (Status_Akses = Aktif) otomatis terhubung 2 arah dengan form Login Admin aplikasi.',
+    '5. Jika di-deploy di Vercel, set juga env var GEMINI_API_KEY dan APPS_SCRIPT_WEB_APP_URL.'
   ].join('\\n');
-  SpreadsheetApp.getUi().alert('Panduan Koneksi Web App — DIPSI Tamantri', text, SpreadsheetApp.getUi().ButtonSet.OK);
+  SpreadsheetApp.getUi().alert('Panduan Deploy & Koneksi Web App — DIPSI Tamantri', text, SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+/* ========================= SECURITY & PASSWORD HASHING ========================= */
+
+function hashAdminPassword(plainPassword) {
+  var salt = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  var digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    salt + ':' + String(plainPassword),
+    Utilities.Charset.UTF_8
+  );
+  var hex = bytesToHex(digest);
+  return 'sha256$' + salt + '$' + hex;
+}
+
+function verifyStoredAdminPassword(plainPassword, storedValue) {
+  var stored = String(storedValue || '').trim();
+  if (!stored) return { matched: false, needsUpgrade: false };
+
+  if (stored.indexOf('sha256$') === 0) {
+    var parts = stored.split('$');
+    if (parts.length !== 3) return { matched: false, needsUpgrade: false };
+    var salt = parts[1];
+    var expectedHex = parts[2];
+    var computedHex = bytesToHex(
+      Utilities.computeDigest(
+        Utilities.DigestAlgorithm.SHA_256,
+        salt + ':' + String(plainPassword),
+        Utilities.Charset.UTF_8
+      )
+    );
+    return { matched: constantTimeEqual(computedHex, expectedHex), needsUpgrade: false };
+  }
+
+  // Mendukung password yang baru diketik manual di sel Google Spreadsheet lalu otomatis di-hash saat login
+  var matchedPlain = constantTimeEqual(String(plainPassword), stored);
+  return { matched: matchedPlain, needsUpgrade: matchedPlain };
+}
+
+function bytesToHex(bytes) {
+  var out = [];
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i];
+    if (b < 0) b += 256;
+    var h = b.toString(16);
+    if (h.length === 1) h = '0' + h;
+    out.push(h);
+  }
+  return out.join('');
+}
+
+function constantTimeEqual(a, b) {
+  var strA = String(a || '');
+  var strB = String(b || '');
+  if (strA.length !== strB.length) return false;
+  var diff = 0;
+  for (var i = 0; i < strA.length; i++) {
+    diff |= strA.charCodeAt(i) ^ strB.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function hashAllPlainPasswordsInSheet(ss) {
+  var sheet = ss.getSheetByName(SHEET_NAMES.ADMIN);
+  if (!sheet || sheet.getLastRow() <= 1) return 0;
+  var range = sheet.getRange(2, 3, sheet.getLastRow() - 1, 1);
+  var vals = range.getValues();
+  var upgraded = 0;
+  for (var i = 0; i < vals.length; i++) {
+    var raw = String(vals[i][0] || '').trim();
+    if (raw && raw.indexOf('sha256$') !== 0) {
+      vals[i][0] = hashAdminPassword(raw);
+      upgraded++;
+    }
+  }
+  if (upgraded > 0) {
+    range.setValues(vals);
+  }
+  return upgraded;
 }
 
 /**
@@ -441,7 +698,8 @@ function jsonResponse(payload) {
 }
 
 /**
- * Memastikan seluruh 5 tab database, header, dropdown validasi, dan nilai awal tersedia
+ * Memastikan seluruh 6 tab database, header (termasuk upgrade kolom Daftar_Admin),
+ * dropdown validasi, dan data awal tersedia.
  */
 function ensureDatabaseSheets(ss) {
   var createdTabs = [];
@@ -449,6 +707,7 @@ function ensureDatabaseSheets(ss) {
     { name: SHEET_NAMES.LAPORAN, headers: HEADERS.LAPORAN },
     { name: SHEET_NAMES.TRANSKRIP, headers: HEADERS.TRANSKRIP },
     { name: SHEET_NAMES.STATISTIK, headers: HEADERS.STATISTIK },
+    { name: SHEET_NAMES.EDUKASI, headers: HEADERS.EDUKASI },
     { name: SHEET_NAMES.PENGATURAN, headers: HEADERS.PENGATURAN },
     { name: SHEET_NAMES.ADMIN, headers: HEADERS.ADMIN }
   ];
@@ -461,6 +720,10 @@ function ensureDatabaseSheets(ss) {
       createdTabs.push(def.name);
     }
 
+    if (def.name === SHEET_NAMES.ADMIN && sheet.getLastRow() >= 1) {
+      migrateLegacyAdminSheetIfNeeded(sheet);
+    }
+
     if (sheet.getLastRow() === 0) {
       sheet.getRange(1, 1, 1, def.headers.length).setValues([def.headers]);
     }
@@ -470,6 +733,37 @@ function ensureDatabaseSheets(ss) {
   seedDefaultRowsIfEmpty(ss);
   applySheetValidations(ss);
   return createdTabs;
+}
+
+/**
+ * Upgrade otomatis tab Daftar_Admin versi lama (5 kolom) menjadi 8 kolom dengan Password_Login & Status_Akses
+ */
+function migrateLegacyAdminSheetIfNeeded(sheet) {
+  var firstRow = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), HEADERS.ADMIN.length)).getValues()[0];
+  if (String(firstRow[2]) === 'Password_Login') {
+    return;
+  }
+  var now = new Date().toISOString();
+  var migrated = [HEADERS.ADMIN];
+  if (sheet.getLastRow() > 1) {
+    var oldRows = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.min(sheet.getLastColumn(), 5)).getValues();
+    for (var i = 0; i < oldRows.length; i++) {
+      var uname = String(oldRows[i][1] || '').trim().toLowerCase();
+      if (!uname) continue;
+      migrated.push([
+        Number(oldRows[i][0]) || (i + 1),
+        uname,
+        uname === 'tamantri' ? hashAdminPassword('kolam3yes') : '',
+        String(oldRows[i][2] || ''),
+        String(oldRows[i][3] || 'Guru BK'),
+        'Aktif',
+        now,
+        String(oldRows[i][4] || now)
+      ]);
+    }
+  }
+  sheet.clearContents();
+  sheet.getRange(1, 1, migrated.length, HEADERS.ADMIN.length).setValues(migrated);
 }
 
 function seedDefaultRowsIfEmpty(ss) {
@@ -490,8 +784,29 @@ function seedDefaultRowsIfEmpty(ss) {
   var adminSheet = ss.getSheetByName(SHEET_NAMES.ADMIN);
   if (adminSheet && adminSheet.getLastRow() <= 1) {
     adminSheet.getRange(2, 1, 1, HEADERS.ADMIN.length).setValues([
-      [1, 'tamantri', 'Bapak Fajar (Ketua Tim TPPK)', 'Ketua TPPK', now]
+      [
+        1,
+        'tamantri',
+        hashAdminPassword('kolam3yes'),
+        'Bapak Fajar (Ketua Tim TPPK)',
+        'Ketua TPPK',
+        'Aktif',
+        now,
+        now
+      ]
     ]);
+  }
+
+  var eduSheet = ss.getSheetByName(SHEET_NAMES.EDUKASI);
+  if (eduSheet && eduSheet.getLastRow() <= 1) {
+    var defaultEduRows = [
+      [1, 'Perundungan Verbal', 'Menyakiti hati melalui kata-kata, ejekan, julukan buruk, atau ancaman.', 'Mengejek fisik/nama orang tua, membentak, menertawakan kekurangan teman.', 'Katakan tegas "Aku tidak suka diejek!", menjauh, lalu lapor guru/DIPSI.'],
+      [2, 'Perundungan Sosial', 'Sengaja mengucilkan, menjauhi, atau menyebarkan gosip agar seseorang tidak punya teman.', 'Melarang teman lain bermain bersama, menyebar fitnah, mengabaikan dengan sengaja.', 'Dekati teman yang baik, ceritakan ke Wali Kelas atau Tim TPPK.'],
+      [3, 'Perundungan Fisik', 'Menyakiti tubuh atau merusak/mengambil barang milik teman secara paksa.', 'Memukul, mendorong, menjegal, mencubit, menyembunyikan tas atau memalak.', 'Segera cari tempat aman dekat guru/UKS dan laporkan ke Bapak Fajar (TPPK).'],
+      [4, 'Perundungan Digital (Cyberbullying)', 'Ejekan, ancaman, atau penyebaran foto memalukan lewat HP, WhatsApp, atau game online.', 'Komentar jahat di grup WA, mengedit foto teman, mengeluarkan paksa dari grup.', 'Jangan balas, simpan tangkapan layar (screenshot), lalu tunjukkan ke orang tua & TPPK.'],
+      [5, 'Indikasi Pelecehan Seksual', 'Sentuhan tidak aman pada area pribadi tubuh atau paksaan melihat/mengirim konten tidak pantas.', 'Menyentuh area tertutup pakaian dalam, memaksa membuka baju, memaksa rahasia buruk.', 'Teriak "TIDAK!", segera lari ke tempat ramai, dan lapor segera ke Orang Tua & TPPK (082334660789).']
+    ];
+    eduSheet.getRange(2, 1, defaultEduRows.length, HEADERS.EDUKASI.length).setValues(defaultEduRows);
   }
 }
 
@@ -517,7 +832,13 @@ function applySheetValidations(ss) {
       .requireValueInList(ADMIN_ROLES, true)
       .setAllowInvalid(false)
       .build();
-    adminSheet.getRange('D2:D200').setDataValidation(roleRule);
+    adminSheet.getRange('E2:E200').setDataValidation(roleRule);
+
+    var accessRule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(ACCESS_STATUSES, true)
+      .setAllowInvalid(false)
+      .build();
+    adminSheet.getRange('F2:F200').setDataValidation(accessRule);
   }
 }
 
@@ -532,7 +853,7 @@ function formatHeaderRow(sheet, colCount) {
 
 /**
  * ============================================================================
- * METODE GET — MEMBACA DATA DARI GOOGLE SPREADSHEET
+ * METODE GET — MEMBACA DATA DARI GOOGLE SPREADSHEET (TANPA PASSWORD)
  * ============================================================================
  */
 function doGet(e) {
@@ -549,7 +870,7 @@ function doGet(e) {
         spreadsheetUrl: ss.getUrl(),
         sheets: ss.getSheets().map(function(s) { return s.getName(); }),
         timestamp: new Date().toISOString(),
-        message: 'Koneksi API Google Apps Script DIPSI Tamantri aktif.'
+        message: 'Koneksi API Google Apps Script DIPSI Tamantri aktif (6 tab & login admin 2 arah).'
       });
     }
 
@@ -597,7 +918,7 @@ function doGet(e) {
 
 /**
  * ============================================================================
- * METODE POST (Content-Type: text/plain) — MENYIMPAN DATA BEBAS CORS
+ * METODE POST (Content-Type: text/plain) — SIMPAN DATA & LOGIN ADMIN 2 ARAH
  * ============================================================================
  */
 function doPost(e) {
@@ -621,6 +942,20 @@ function doPost(e) {
         createdTabs: createdTabs,
         lastSyncAt: now
       });
+    }
+
+    /**
+     * Verifikasi login admin dari aplikasi langsung terhadap tab Daftar_Admin di Spreadsheet.
+     * Password yang baru diketik manual di Spreadsheet otomatis diamankan (hash SHA-256).
+     */
+    if (action === 'verifyAdminLogin') {
+      var reqUser = String(body.username || '').trim().toLowerCase();
+      var reqPass = String(body.password || '');
+      if (!reqUser || !reqPass) {
+        return jsonResponse({ ok: false, authenticated: false, error: 'Username dan password wajib diisi.' });
+      }
+      var authResult = verifyAdminCredentialsInSheet(ss, reqUser, reqPass, now);
+      return jsonResponse(authResult);
     }
 
     if (action === 'createReport') {
@@ -675,10 +1010,21 @@ function doPost(e) {
       });
     }
 
-    if (action === 'createAdmin') {
-      if (body.user) {
-        upsertAdminRow(ss, body.user);
+    if (action === 'createAdmin' || action === 'updateAdmin') {
+      if (!body.user || !body.user.username) {
+        return jsonResponse({ ok: false, error: 'Data akun admin tidak lengkap.' });
       }
+      var adminPayload = {
+        id: body.user.id || Date.now(),
+        username: String(body.user.username).trim().toLowerCase(),
+        password: body.password ? String(body.password) : (body.user.password ? String(body.user.password) : undefined),
+        fullName: String(body.user.fullName || ''),
+        role: String(body.user.role || 'Guru BK'),
+        status: String(body.user.status || 'Aktif'),
+        updatedAt: now,
+        createdAt: body.user.createdAt || now
+      };
+      upsertAdminRow(ss, adminPayload);
       return jsonResponse({ ok: true, admins: readAdminsList(ss), lastSyncAt: now });
     }
 
@@ -697,7 +1043,7 @@ function doPost(e) {
         writeSettingsObject(ss, settingsObj);
       }
       if (adminsList && adminsList.length > 0) {
-        rewriteAdminsSheet(ss, adminsList);
+        mergeAdminsIntoSheet(ss, adminsList, now);
       }
       applySheetValidations(ss);
       refreshStatisticsSheet(ss, now);
@@ -713,6 +1059,7 @@ function doPost(e) {
         spreadsheetUrl: ss.getUrl(),
         syncedReportsCount: reportsList.length,
         syncedMessagesCount: msgCount,
+        admins: readAdminsList(ss),
         lastSyncAt: now
       });
     }
@@ -963,38 +1310,119 @@ function writeSettingsObject(ss, settings) {
   formatHeaderRow(sheet, 2);
 }
 
+/**
+ * Membaca daftar admin (tanpa mengembalikan kolom Password_Login demi keamanan)
+ */
 function readAdminsList(ss) {
   var sheet = ss.getSheetByName(SHEET_NAMES.ADMIN);
   var list = [];
   if (sheet && sheet.getLastRow() > 1) {
     var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.ADMIN.length).getValues();
     for (var i = 0; i < rows.length; i++) {
-      if (!rows[i][1]) continue;
+      var uname = String(rows[i][1] || '').trim().toLowerCase();
+      if (!uname) continue;
       list.push({
         id: Number(rows[i][0]) || (i + 1),
-        username: String(rows[i][1]),
-        fullName: String(rows[i][2] || ''),
-        role: String(rows[i][3] || 'Guru BK'),
-        createdAt: String(rows[i][4] || '')
+        username: uname,
+        fullName: String(rows[i][3] || uname),
+        role: ADMIN_ROLES.indexOf(String(rows[i][4])) !== -1 ? String(rows[i][4]) : 'Guru BK',
+        status: String(rows[i][5]) === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+        updatedAt: String(rows[i][6] || rows[i][7] || ''),
+        createdAt: String(rows[i][7] || '')
       });
     }
   }
   return list;
 }
 
+function findAdminRowByUsername(ss, username) {
+  var sheet = ss.getSheetByName(SHEET_NAMES.ADMIN);
+  if (!sheet || sheet.getLastRow() <= 1) return null;
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.ADMIN.length).getValues();
+  var target = String(username || '').trim().toLowerCase();
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][1] || '').trim().toLowerCase() === target) {
+      return {
+        rowIndex: i + 2,
+        id: Number(rows[i][0]) || (i + 1),
+        username: target,
+        passwordCell: String(rows[i][2] || ''),
+        fullName: String(rows[i][3] || target),
+        role: ADMIN_ROLES.indexOf(String(rows[i][4])) !== -1 ? String(rows[i][4]) : 'Guru BK',
+        status: String(rows[i][5]) === 'Nonaktif' ? 'Nonaktif' : 'Aktif',
+        updatedAt: String(rows[i][6] || ''),
+        createdAt: String(rows[i][7] || '')
+      };
+    }
+  }
+  return null;
+}
+
+function verifyAdminCredentialsInSheet(ss, username, password, now) {
+  var found = findAdminRowByUsername(ss, username);
+  if (!found) {
+    return { ok: true, found: false, authenticated: false, error: 'Username admin tidak ditemukan di Spreadsheet.' };
+  }
+  if (found.status === 'Nonaktif') {
+    return { ok: true, found: true, authenticated: false, error: 'Akun admin ini sedang berstatus Nonaktif di Google Spreadsheet.' };
+  }
+  var check = verifyStoredAdminPassword(password, found.passwordCell);
+  if (!check.matched) {
+    return { ok: true, found: true, authenticated: false, error: 'Password admin salah.' };
+  }
+  // Jika password diketik manual (plain text) di Spreadsheet, amankan otomatis menjadi hash SHA-256
+  if (check.needsUpgrade) {
+    var sheet = ss.getSheetByName(SHEET_NAMES.ADMIN);
+    sheet.getRange(found.rowIndex, 3).setValue(hashAdminPassword(password));
+    sheet.getRange(found.rowIndex, 7).setValue(now);
+  }
+  return {
+    ok: true,
+    found: true,
+    authenticated: true,
+    user: {
+      id: found.id,
+      username: found.username,
+      fullName: found.fullName,
+      role: found.role,
+      status: found.status,
+      updatedAt: found.updatedAt || now,
+      createdAt: found.createdAt || now
+    }
+  };
+}
+
 function upsertAdminRow(ss, user) {
   var sheet = ss.getSheetByName(SHEET_NAMES.ADMIN);
-  var lastRow = sheet.getLastRow();
-  var vals = [user.id, user.username, user.fullName, user.role, user.createdAt || new Date().toISOString()];
+  var now = user.updatedAt || new Date().toISOString();
+  var uname = String(user.username || '').trim().toLowerCase();
+  if (!uname) return;
 
-  if (lastRow > 1) {
-    var usernames = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
-    for (var i = 0; i < usernames.length; i++) {
-      if (String(usernames[i][0]).toLowerCase() === String(user.username).toLowerCase()) {
-        sheet.getRange(i + 2, 1, 1, vals.length).setValues([vals]);
-        return;
-      }
-    }
+  var existing = findAdminRowByUsername(ss, uname);
+  var passwordCell = existing ? existing.passwordCell : '';
+  if (user.password && String(user.password).trim()) {
+    var rawPass = String(user.password).trim();
+    passwordCell = rawPass.indexOf('sha256$') === 0 ? rawPass : hashAdminPassword(rawPass);
+  }
+
+  var safeStatus = uname === 'tamantri'
+    ? 'Aktif'
+    : (String(user.status || (existing ? existing.status : 'Aktif')) === 'Nonaktif' ? 'Nonaktif' : 'Aktif');
+
+  var vals = [
+    Number(user.id) || (existing ? existing.id : Date.now()),
+    uname,
+    passwordCell,
+    String(user.fullName || (existing ? existing.fullName : uname)),
+    ADMIN_ROLES.indexOf(String(user.role)) !== -1 ? String(user.role) : (existing ? existing.role : 'Guru BK'),
+    safeStatus,
+    now,
+    String(user.createdAt || (existing ? existing.createdAt : now))
+  ];
+
+  if (existing) {
+    sheet.getRange(existing.rowIndex, 1, 1, HEADERS.ADMIN.length).setValues([vals]);
+    return;
   }
   sheet.appendRow(vals);
 }
@@ -1005,7 +1433,7 @@ function deleteAdminRow(ss, id, username) {
   if (lastRow <= 1) return;
   var rows = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
   for (var i = rows.length - 1; i >= 0; i--) {
-    var uname = String(rows[i][1]).toLowerCase();
+    var uname = String(rows[i][1]).trim().toLowerCase();
     if (uname === 'tamantri') continue;
     if ((id && Number(rows[i][0]) === id) || (username && uname === username.toLowerCase())) {
       sheet.deleteRow(i + 2);
@@ -1013,16 +1441,23 @@ function deleteAdminRow(ss, id, username) {
   }
 }
 
-function rewriteAdminsSheet(ss, admins) {
-  var sheet = ss.getSheetByName(SHEET_NAMES.ADMIN);
-  sheet.clearContents();
-  var rows = [HEADERS.ADMIN];
+/**
+ * Sinkronisasi 2 arah daftar admin tanpa menghapus password yang tersimpan di Spreadsheet
+ */
+function mergeAdminsIntoSheet(ss, admins, now) {
   for (var i = 0; i < admins.length; i++) {
     var u = admins[i];
-    rows.push([u.id, u.username, u.fullName, u.role, u.createdAt || '']);
+    if (!u || !u.username) continue;
+    upsertAdminRow(ss, {
+      id: u.id,
+      username: u.username,
+      fullName: u.fullName,
+      role: u.role,
+      status: u.status || 'Aktif',
+      updatedAt: u.updatedAt || now,
+      createdAt: u.createdAt || now
+    });
   }
-  sheet.getRange(1, 1, rows.length, HEADERS.ADMIN.length).setValues(rows);
-  formatHeaderRow(sheet, HEADERS.ADMIN.length);
 }
 
 function refreshStatisticsSheet(ss, timestamp) {

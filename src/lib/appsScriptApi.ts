@@ -206,14 +206,35 @@ export async function saveSettingsToAppsScript(
   });
 }
 
+export async function fetchAdminsFromAppsScript(webAppUrl: string): Promise<AdminUser[]> {
+  const data = await appsScriptGet<{ admins?: AdminUser[] }>(webAppUrl, 'getAdmins');
+  return Array.isArray(data.admins) ? data.admins : [];
+}
+
 export async function saveAdminUserToAppsScript(
   webAppUrl: string,
-  user: AdminUser
-): Promise<void> {
-  await appsScriptPost(webAppUrl, {
+  user: AdminUser,
+  password?: string
+): Promise<AdminUser[]> {
+  const data = await appsScriptPost<{ admins?: AdminUser[] }>(webAppUrl, {
     action: 'createAdmin',
     user,
+    password: password || undefined,
   });
+  return Array.isArray(data.admins) ? data.admins : [];
+}
+
+export async function updateAdminUserInAppsScript(
+  webAppUrl: string,
+  user: AdminUser,
+  password?: string
+): Promise<AdminUser[]> {
+  const data = await appsScriptPost<{ admins?: AdminUser[] }>(webAppUrl, {
+    action: 'updateAdmin',
+    user,
+    password: password || undefined,
+  });
+  return Array.isArray(data.admins) ? data.admins : [];
 }
 
 export async function deleteAdminUserInAppsScript(
